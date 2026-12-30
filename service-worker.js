@@ -16,6 +16,28 @@ self.addEventListener('activate', function (e) {
  */
 let addToCache = false;
 
+async function fetchWithRetry(fetchRequest) {
+    const retryDelays = [300, 800, 1500];
+    let lastError;
+    for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+        try {
+            const response = await fetch(fetchRequest.clone());
+            if (response.status >= 500 && fetchRequest.method === 'GET' && attempt < retryDelays.length) {
+                await new Promise(resolve => setTimeout(resolve, retryDelays[attempt]));
+                continue;
+            }
+            return response;
+        } catch (err) {
+            lastError = err;
+            if (fetchRequest.method !== 'GET' || attempt >= retryDelays.length) {
+                throw err;
+            }
+            await new Promise(resolve => setTimeout(resolve, retryDelays[attempt]));
+        }
+    }
+    throw lastError;
+}
+
 /**
  * Serves the cached version of the request if it exists, otherwise fetches the
  * request from the network and caches it. Fetch is used in the default mode,
@@ -26,6 +48,11 @@ async function fetchAndCache(request) {
     const cache = await caches.open(cacheName);
     const cachedResponse = await cache.match(request);
 
+    const reqUrl = new URL(request.url);
+    const isGameAsset = request.method === 'GET' && (
+        reqUrl.pathname.includes('/game/images/') ||
+        reqUrl.pathname.includes('/game/audio/')
+    );
 
     try {
 
@@ -58,14 +85,18 @@ async function fetchAndCache(request) {
             }
         }
 
-        const response = await fetch(fetchRequest);
+        const response = await fetchWithRetry(fetchRequest);
 
         if (cachedResponse && response.status == 304) {
             return cachedResponse;
         }
 
-        if ((addToCache || cachedResponse) && response.status == 200) {
-            await cache.put(request, response.clone());
+        if ((addToCache || cachedResponse || isGameAsset) && request.method === 'GET' && response.status == 200) {
+            try {
+                await cache.put(request, response.clone());
+            } catch (cacheErr) {
+                console.warn('Cache put failed: ' + request.url, cacheErr);
+            }
         }
 
         return response;
