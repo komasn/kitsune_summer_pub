@@ -40,22 +40,31 @@ async function fetchAndCache(request) {
             return rv;
         }
 
-        if (cachedResponse) {
+        let fetchRequest = request;
+
+        if (cachedResponse && request.mode !== 'navigate') {
+            const headers = new Headers(request.headers);
+            let hasConditionalHeader = false;
             if (cachedResponse.headers.get('Last-Modified')) {
-                request.headers.set('If-Modified-Since', cachedResponse.headers.get('Last-Modified'));
+                headers.set('If-Modified-Since', cachedResponse.headers.get('Last-Modified'));
+                hasConditionalHeader = true;
             }
             if (cachedResponse.headers.get('ETag')) {
-                request.headers.set('If-None-Match', cachedResponse.headers.get('ETag'));
+                headers.set('If-None-Match', cachedResponse.headers.get('ETag'));
+                hasConditionalHeader = true;
+            }
+            if (hasConditionalHeader) {
+                fetchRequest = new Request(request, { headers: headers });
             }
         }
 
-        const response = await fetch(request);
+        const response = await fetch(fetchRequest);
 
         if (cachedResponse && response.status == 304) {
             return cachedResponse;
         }
 
-        if (addToCache && response.status == 200) {
+        if ((addToCache || cachedResponse) && response.status == 200) {
             await cache.put(request, response.clone());
         }
 
