@@ -1,4 +1,4 @@
-var cacheName = '狐面の夏-七日目の境界線';
+var cacheName = '狐面の夏-七日目の境界線-trial-v1';
 
 /* Start the service worker and cache all of the app's content or use the existing one */
 self.addEventListener('install', function (e) {
@@ -7,7 +7,16 @@ self.addEventListener('install', function (e) {
 });
 
 self.addEventListener('activate', function (e) {
-    return self.clients.claim();
+    e.waitUntil(
+        caches.keys().then(function (keys) {
+            return Promise.all(
+                keys.filter(function (k) { return k !== cacheName; })
+                    .map(function (k) { return caches.delete(k); })
+            );
+        }).then(function () {
+            return self.clients.claim();
+        })
+    );
 });
 
 
